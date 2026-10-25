@@ -4,7 +4,6 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Distributed Computing API")
-
 NODE_ID = os.getenv("NODE_ID", socket.gethostname())
 
 class TaskRequest(BaseModel):
