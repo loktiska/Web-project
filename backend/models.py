@@ -24,4 +24,3 @@ class Task(Base):
     server_running = Column(String, nullable=True)
     server_canceled = Column(String, nullable=True)
     owner = relationship("User", back_populates="tasks")
-
