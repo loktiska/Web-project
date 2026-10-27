@@ -10,6 +10,8 @@ obj/
 *.env.local
 venv/
 .venv/
+frontend/node_modules/
+frontend/dist/
 certs/*.pem
 certs/*.key
 certs/*.crt

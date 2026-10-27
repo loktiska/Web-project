@@ -20,6 +20,12 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--bg);
   color: var(--text);
+  min-width: 320px;
+}
+
+button,
+input {
+  font: inherit;
 }
 
 .container {
@@ -103,9 +109,34 @@ body {
   font-size: 0.95rem;
 }
 
+.equation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.equation-row label {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.form-actions,
+.table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.form-actions {
+  justify-content: space-between;
+}
+
 .form-group input:focus {
   outline: none;
   border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 .input-error {
@@ -152,6 +183,10 @@ body {
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text);
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: #f1f5f9;
 }
 
 .btn-small {
@@ -256,6 +291,11 @@ body {
   max-width: 400px;
 }
 
+.auth-card h1 {
+  font-size: 1.4rem;
+  margin-bottom: 8px;
+}
+
 .auth-toggle {
   margin-top: 15px;
   text-align: center;
@@ -279,9 +319,72 @@ body {
   margin-bottom: 15px;
 }
 
+.alert-success {
+  background: #dcfce7;
+  color: #15803d;
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  margin-bottom: 15px;
+}
+
 .empty-state {
   text-align: center;
   color: var(--text-muted);
   padding: 40px 10px;
   font-size: 0.9rem;
+}
+
+.task-result {
+  max-height: 220px;
+  overflow: auto;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.equations-cell {
+  min-width: 180px;
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}
+
+.task-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+  .container {
+    padding: 20px 14px;
+  }
+
+  .header {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .header h1 {
+    font-size: 1.3rem;
+  }
+
+  .form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .form-actions .btn {
+    width: 100%;
+  }
 }
