@@ -1,0 +1,43 @@
+http:
+  routers:
+    equations-api:
+      rule: PathPrefix(`/api`)
+      entryPoints:
+        - web
+      middlewares:
+        - strip-api-prefix
+      service: equations-backends
+      priority: 10
+    equations-frontend:
+      rule: PathPrefix(`/`)
+      entryPoints:
+        - web
+      service: equations-frontend
+      priority: 1
+
+  middlewares:
+    strip-api-prefix:
+      stripPrefix:
+        prefixes:
+          - /api
+
+  services:
+    equations-backends:
+      weighted:
+        services:
+          - name: backend-one
+            weight: 1
+          - name: backend-two
+            weight: 1
+    backend-one:
+      loadBalancer:
+        servers:
+          - url: http://backend1:8001
+    backend-two:
+      loadBalancer:
+        servers:
+          - url: http://backend2:8002
+    equations-frontend:
+      loadBalancer:
+        servers:
+          - url: http://frontend:5173

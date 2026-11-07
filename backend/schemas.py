@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, StrictStr, field_validator
 from typing import List, Optional
 from datetime import datetime
 import json
@@ -10,8 +10,7 @@ class UserCreate(BaseModel):
 class UserOut(BaseModel):
     id: int
     username: str
-    class Config:
-        from_attributes = True 
+    model_config = ConfigDict(from_attributes=True)
 
 class Token(BaseModel):
     access_token: str
@@ -21,7 +20,7 @@ class Message(BaseModel):
     detail: str
 
 class TaskCreate(BaseModel):
-    equations: List[str]
+    equations: List[StrictStr]
 
 class TaskOut(BaseModel):
     id: int
@@ -34,10 +33,9 @@ class TaskOut(BaseModel):
     server_running: Optional[str] = None
     server_canceled: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
-    @field_validator('equations', mode='before') 
+    @field_validator('equations', mode='before')
     def parse_equations(cls, v):
         if isinstance(v, str):
             try:
@@ -45,4 +43,3 @@ class TaskOut(BaseModel):
             except json.JSONDecodeError:
                 return []
         return v
-

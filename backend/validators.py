@@ -16,9 +16,8 @@ def validate_task_complexity(equations, max_equations=7, max_variables=5):
     for eq in equations:
         if not isinstance(eq, str):
             raise HTTPException(status_code=400, detail="Кожне рівняння має бути рядком")
-        eq = eq.strip()
         if eq.count('=') != 1:
-            raise HTTPException(status_code=400, detail=f"Рівняння має містити рівно один '=': '{eq}'")
+            raise HTTPException(status_code=400, detail=f"Рівняння має містити рівно один '=': '{eq.strip()}'")
         for m in VAR_REGEX.findall(eq):
             vars_set.add(m)
             

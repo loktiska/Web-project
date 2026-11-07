@@ -24,7 +24,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
@@ -107,6 +108,24 @@ input {
   border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 0.95rem;
+}
+
+.form-group textarea {
+  display: block;
+  width: 100%;
+  min-height: 130px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.form-group textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 .equation-row {
@@ -246,6 +265,12 @@ input {
   font-weight: bold;
 }
 
+.backend-info {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
 .status-pill {
   padding: 3px 8px;
   border-radius: 12px;
@@ -347,8 +372,19 @@ input {
   font-size: 0.85rem;
 }
 
+.result-error {
+  color: var(--danger);
+}
+
 .table-scroll {
   overflow-x: auto;
+}
+
+.table td .task-result {
+  max-width: 260px;
+  max-height: 100px;
+  margin: 0;
+  padding: 8px;
 }
 
 .equations-cell {

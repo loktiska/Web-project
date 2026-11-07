@@ -1,3 +1,4 @@
+import ast
 import re
 import json
 import time
@@ -12,6 +13,34 @@ import concurrent.futures
 logger = logging.getLogger(__name__)
 MAX_EXECUTION_TIME = 300  
 VAR_REGEX = re.compile(r"[A-Za-z]\w*")
+ALLOWED_AST_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.FloorDiv,
+    ast.Mod,
+    ast.Pow,
+    ast.UAdd,
+    ast.USub,
+    ast.Name,
+    ast.Load,
+    ast.Constant,
+)
+
+
+def validate_expression(expression: str, safe_locals: dict) -> None:
+    parsed = ast.parse(expression, mode="eval")
+    for node in ast.walk(parsed):
+        if not isinstance(node, ALLOWED_AST_NODES):
+            raise ValueError("Рівняння містить недозволену операцію.")
+        if isinstance(node, ast.Name) and node.id not in safe_locals:
+            raise ValueError(f"Невідома змінна: {node.id}")
+        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
+            raise ValueError("Рівняння містить недозволене значення.")
 
 def add_multiplication_symbols(eq_str: str) -> str:
     return re.sub(r'(\d)([a-zA-Z])', r'\1*\2', eq_str)
@@ -40,7 +69,7 @@ def cpu_intensive_factorial(n: int) -> int:
     return result
 
 def detect_and_evaluate_factorials(eq_str: str) -> str:
-    factorial_pattern = re.compile(r'(\d+)!')
+    factorial_pattern = re.compile(r'(?<![\w.])(-?\d+)!')
 
     def compute_factorial(match):
         n = int(match.group(1))
@@ -66,6 +95,8 @@ def solve_linear_equations(equations: list[str], progress_callback=None) -> dict
         eq_str_with_factorials = detect_and_evaluate_factorials(eq_str)
         eq_str_fixed = add_multiplication_symbols(eq_str_with_factorials)
         lhs, rhs = map(str.strip, eq_str_fixed.split("="))
+        validate_expression(lhs, safe_locals)
+        validate_expression(rhs, safe_locals)
         lhs_expr = sympy.sympify(lhs, locals=safe_locals)
         rhs_expr = sympy.sympify(rhs, locals=safe_locals)
 
@@ -139,9 +170,19 @@ def process_task(task_id: int, server_port: int):
         if not task:
             logger.warning(f"Задача {task_id} не знайдена для обробки.")
             return
-        task.server_running = str(server_port)
-        task.status = "running"
+        claimed = (
+            db.query(Task)
+            .filter(Task.id == task_id, Task.status != "cancelled")
+            .update(
+                {Task.server_running: str(server_port), Task.status: "running"},
+                synchronize_session=False,
+            )
+        )
         db.commit()
+        if not claimed:
+            logger.info(f"Задача {task_id} була скасована до початку обробки.")
+            return
+        db.refresh(task)
         context = TaskContext(db, task)
         try:
             context.update(progress=0.1, message="Етап 1: Ініціалізація")
