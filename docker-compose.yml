@@ -49,8 +49,8 @@ services:
       dockerfile: DockerFile
     environment:
       VITE_BACKEND_URL: http://localhost/api
-    ports:
-      - "5173:5173"
+    expose:
+      - "5173"
     depends_on:
       - backend1
       - backend2
