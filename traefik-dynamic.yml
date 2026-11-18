@@ -34,12 +34,12 @@ http:
     backend-one:
       loadBalancer:
         servers:
-          - url: "http://backend1:8000"
+          - url: "http://backend1:8001"
 
     backend-two:
       loadBalancer:
         servers:
-          - url: "http://backend2:8000"
+          - url: "http://backend2:8002"
 
     equations-frontend:
       loadBalancer:

@@ -6,7 +6,7 @@ import {
   getTasks,
   login as loginRequest,
   register as registerRequest,
-} from './api.jsx';
+} from './ApiClient.jsx';
 
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
 const STATUS_LABELS = {
@@ -18,10 +18,13 @@ const STATUS_LABELS = {
 };
 
 function getErrorMessage(error, fallback) {
-  const detail = error.response?.data?.detail;
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail)) {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
     return detail.map((item) => item.msg || String(item)).join(', ');
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
   }
   return fallback;
 }

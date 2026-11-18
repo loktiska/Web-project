@@ -1,11 +1,12 @@
 import json
 import os
+from contextlib import asynccontextmanager
 from typing import List
 
 import uvicorn
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -20,21 +21,46 @@ from auth import (
     get_password_hash,
     get_user_by_username,
 )
-from database import Base, engine, get_db
+from database import Base, SessionLocal, engine, get_db
 from models import Task, User
 from schemas import Message, TaskCreate, TaskOut, Token, UserCreate, UserOut
 from task import process_task
 from validators import validate_task_complexity
 
-Base.metadata.create_all(bind=engine, checkfirst=True)
 
-app = FastAPI()
+def init_default_user():
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        existing_user = get_user_by_username(db, "admin")
+        if not existing_user:
+            admin_in = UserCreate(username="admin", password="admin123")
+            create_user(
+                db=db,
+                user=admin_in,
+                hashed_password=get_password_hash("admin123"),
+            )
+    except IntegrityError:
+        db.rollback()
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_default_user()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 SERVER_PORT = int(os.getenv("SERVER_PORT", "8000"))
 CONTAINER_NAME = os.getenv("CONTAINER_NAME", f"backend-{SERVER_PORT}")
 CORS_ORIGINS = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    for origin in os.getenv(
+        "CORS_ORIGINS", "http://localhost,http://localhost:5173"
+    ).split(",")
     if origin.strip()
 ]
 
