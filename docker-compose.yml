@@ -23,7 +23,7 @@ services:
       ENVIRONMENT: production
       SERVER_PORT: "8001"
       CONTAINER_NAME: backend-8001
-      CORS_ORIGINS: http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173
+      CORS_ORIGINS: http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173,https://localhost,https://127.0.0.1
     depends_on:
       db:
         condition: service_healthy
@@ -38,7 +38,22 @@ services:
       ENVIRONMENT: production
       SERVER_PORT: "8002"
       CONTAINER_NAME: backend-8002
-      CORS_ORIGINS: http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173
+      CORS_ORIGINS: http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173,https://localhost,https://127.0.0.1
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend3:
+    image: equations-backend
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the Compose PostgreSQL URL}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      ENVIRONMENT: production
+      SERVER_PORT: "8003"
+      CONTAINER_NAME: backend-8003
+      CORS_ORIGINS: http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173,https://localhost,https://127.0.0.1
     depends_on:
       db:
         condition: service_healthy
@@ -54,6 +69,7 @@ services:
     depends_on:
       - backend1
       - backend2
+      - backend3
 
   traefik:
     image: traefik:v3.0
@@ -61,14 +77,18 @@ services:
       - --providers.file.filename=/etc/traefik/dynamic.yml
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
     ports:
       - "80:80"
+      - "443:443"
     volumes:
       - ./traefik-dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - ./certs:/etc/traefik/certs:ro
     depends_on:
       - frontend
       - backend1
       - backend2
+      - backend3
 
 volumes:
   postgres-data:

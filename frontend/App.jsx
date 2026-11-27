@@ -1,494 +1,763 @@
-import { useEffect, useState } from 'react';
-import {
-  cancelTask as cancelTaskRequest,
-  createTask as createTaskRequest,
-  getMe,
-  getTasks,
-  login as loginRequest,
-  register as registerRequest,
-} from './ApiClient.jsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "./index.css";
 
-const ACTIVE_STATUSES = new Set(['queued', 'running']);
-const STATUS_LABELS = {
-  completed: 'Завершено',
-  failed: 'Помилка',
-  cancelled: 'Скасовано',
-  running: 'Виконується',
-  queued: 'У черзі',
+const API = "/api";
+const TOKEN_KEY = "access_token";
+
+const createCaptcha = () => ({
+  a: Math.floor(Math.random() * 9) + 1,
+  b: Math.floor(Math.random() * 9) + 1,
+});
+
+const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
+const setToken = (token) => {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
 };
 
-function getErrorMessage(error, fallback) {
-  const detail = error?.response?.data?.detail;
-  if (typeof detail === 'string' && detail.trim()) return detail;
-  if (Array.isArray(detail) && detail.length > 0) {
-    return detail.map((item) => item.msg || String(item)).join(', ');
+async function http(path, opts = {}) {
+  const { auth = true, headers: customHeaders, body, ...rest } = opts;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+
+  const headers = { ...customHeaders };
+  if (typeof body === "string" && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
   }
-  if (error instanceof Error && error.message) {
-    return error.message;
+  if (auth) {
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
   }
-  return fallback;
-}
 
-function useAuth() {
-  const [token, setToken] = useState(() => localStorage.getItem('access_token') || '');
-  const [user, setUser] = useState(null);
-  const [authError, setAuthError] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  try {
+    const res = await fetch(API + path, {
+      ...rest,
+      headers,
+      body,
+      signal: controller.signal,
+    });
 
-  useEffect(() => {
-    let active = true;
-
-    if (!token) {
-      localStorage.removeItem('access_token');
-      setUser(null);
-      setIsLoading(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    localStorage.setItem('access_token', token);
-    setIsLoading(true);
-    getMe()
-      .then((response) => {
-        if (active) setUser(response.data);
-      })
-      .catch((error) => {
-        if (!active) return;
-        localStorage.removeItem('access_token');
-        setToken('');
-        setUser(null);
-        setAuthError(getErrorMessage(error, 'Не вдалося перевірити авторизацію.'));
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [token]);
-
-  const login = async (username, password) => {
-    setAuthError('');
-    const response = await loginRequest(username, password);
-    setIsLoading(true);
-    setToken(response.data.access_token);
-  };
-
-  const register = async (username, password) => {
-    setAuthError('');
-    return registerRequest(username, password);
-  };
-
-  const logout = () => {
-    setToken('');
-    setUser(null);
-    setAuthError('');
-  };
-
-  return {
-    token,
-    user,
-    authError,
-    isLoading,
-    login,
-    register,
-    logout,
-    clearAuthError: () => setAuthError(''),
-    setAuthError,
-  };
-}
-
-function useTasks(token) {
-  const [tasks, setTasks] = useState([]);
-  const [taskError, setTaskError] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    let intervalId;
-
-    if (!token) {
-      setTasks([]);
-      setTaskError('');
-      setIsLoading(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    setIsLoading(true);
-    const loadTasks = async (showErrors) => {
+    if (!res.ok) {
+      let msg = `Помилка сервера (${res.status})`;
       try {
-        const response = await getTasks();
-        if (!active) return;
-        setTasks(response.data);
-        setTaskError('');
-      } catch (error) {
-        if (active && showErrors) {
-          setTaskError(getErrorMessage(error, 'Не вдалося завантажити задачі.'));
+        const data = await res.json();
+        if (typeof data?.detail === "string" && data.detail.trim()) {
+          msg = data.detail;
+        } else if (Array.isArray(data?.detail) && data.detail.length > 0) {
+          msg = data.detail.map((item) => item.msg || String(item)).join("; ");
         }
-      } finally {
-        if (active && showErrors) setIsLoading(false);
+      } catch {
+        // Відповідь не у форматі JSON
       }
-    };
-
-    loadTasks(true);
-    intervalId = window.setInterval(() => loadTasks(false), 1000);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-    };
-  }, [token]);
-
-  const reloadTasks = async () => {
-    const response = await getTasks();
-    setTasks(response.data);
-    setTaskError('');
-  };
-
-  const createTask = async (equations) => {
-    setTaskError('');
-    try {
-      const response = await createTaskRequest(equations);
-      await reloadTasks();
-      return response.data;
-    } catch (error) {
-      setTaskError(getErrorMessage(error, 'Не вдалося створити задачу.'));
-      throw error;
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
     }
-  };
 
-  const cancelTask = async (taskId) => {
-    setTaskError('');
-    try {
-      await cancelTaskRequest(taskId);
-      await reloadTasks();
-    } catch (error) {
-      setTaskError(getErrorMessage(error, 'Не вдалося скасувати задачу.'));
-      throw error;
+    return res.status === 204 ? null : res.json();
+  } catch (err) {
+    if (err.name === "AbortError") {
+      throw new Error("Сервер не відповідає (перевищено час очікування 10 с).");
     }
-  };
-
-  return { tasks, taskError, isLoading, createTask, cancelTask };
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function BackendInfo() {
-  const [backend, setBackend] = useState(null);
+const api = {
+  me: () => http("/me"),
+  info: () => http("/", { auth: false }),
+  login: async (username, password, captcha) => {
+    const form = new URLSearchParams();
+    form.append("username", username);
+    form.append("password", password);
+    form.append("captcha_a", captcha.a);
+    form.append("captcha_b", captcha.b);
+    form.append("captcha_answer", captcha.answer);
 
-  useEffect(() => {
-    const backendUrl = import.meta.env.VITE_BACKEND_URL || '/api';
-    const endpoint = `${backendUrl.replace(/\/$/, '')}/`;
-    fetch(endpoint)
-      .then((response) => {
-        if (!response.ok) throw new Error(`Request failed: ${response.status}`);
-        return response.json();
-      })
-      .then(setBackend)
-      .catch((error) => console.error('Unable to fetch backend information:', error));
+    const tokenData = await http("/token", {
+      method: "POST",
+      auth: false,
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form,
+    });
+    setToken(tokenData.access_token);
+    return http("/me");
+  },
+  register: async (username, password, captcha) => {
+    await http("/register", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({
+        username,
+        password,
+        captcha_a: captcha.a,
+        captcha_b: captcha.b,
+        captcha_answer: captcha.answer,
+      }),
+    });
+    return api.login(username, password, captcha);
+  },
+  tasks: () => http("/tasks"),
+  submit: (equations) =>
+    http("/tasks", {
+      method: "POST",
+      body: JSON.stringify({ equations }),
+    }),
+  cancel: (id) => http(`/tasks/${id}/cancel`, { method: "POST" }),
+};
+
+const MAX_EQ = 7;
+const STATUS = {
+  queued: "У черзі",
+  running: "Виконується",
+  completed: "Завершено",
+  failed: "Помилка",
+  cancelled: "Скасовано",
+};
+const ACTIVE = ["queued", "running"];
+const PRESETS = [
+  { label: "2 × 2", text: "4x + y = 9\nx + 3y = 7" },
+  { label: "3 × 3", text: "10x + y + z = 12\nx + 10y + z = 12\nx + y + 10z = 12" },
+  {
+    label: "4 × 4",
+    text: "10x + y + z + w = 13\nx + 10y + z + w = 13\nx + y + 10z + w = 13\nx + y + z + 10w = 13",
+  },
+];
+
+const normalize = (raw) =>
+  raw
+    .split(/\r?\n/)
+    .map((l) =>
+      l
+        .replace(/[−–—]/g, "-")
+        .replace(/(\d),(\d)/g, "$1.$2")
+        .replace(/\s+/g, " ")
+        .trim()
+    )
+    .filter(Boolean);
+
+const fmt = (v) =>
+  typeof v === "number"
+    ? v.toFixed(2)
+    : Number.isFinite(+v)
+      ? (+v).toFixed(2)
+      : String(v);
+
+const pct = (p) => Math.round(Math.min(1, Math.max(0, p || 0)) * 100);
+const userName = (u) => (typeof u === "string" ? u : u?.username || u?.name || "");
+
+function parseEquations(eq) {
+  if (Array.isArray(eq)) return eq;
+  if (typeof eq === "string") {
+    try {
+      const parsed = JSON.parse(eq);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      return [eq];
+    }
+  }
+  return [];
+}
+
+function parseSolution(task) {
+  if (!task) return null;
+  const raw = task.solution ?? task.result ?? null;
+  if (!raw) return null;
+
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function nodeTagOf(task) {
+  if (!task) return null;
+  if (task.backend) return task.backend;
+  if (task.server_running) return `backend-${task.server_running}`;
+  return null;
+}
+
+function useCopy() {
+  const [copied, setCopied] = useState(false);
+  const copy = useCallback(async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   }, []);
+  return [copied, copy];
+}
 
+function Badge({ status }) {
   return (
-    <div className="backend-info">
-      {backend
-        ? <>Сервер: <span className="node-tag">{backend.backend}</span> · порт {backend.server_port}</>
-        : 'Інформація про сервер недоступна'}
-    </div>
+    <span className={`badge ${status}`}>
+      <span className="dot" aria-hidden="true" />
+      {STATUS[status] || status}
+    </span>
   );
 }
 
-function AuthForm({ auth, onLogin, onRegister }) {
-  const [mode, setMode] = useState('login');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [notice, setNotice] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+function Auth({ onAuth }) {
+  const [mode, setMode] = useState("login");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [captcha, setCaptcha] = useState(createCaptcha);
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const userRef = useRef(null);
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    auth.clearAuthError();
-    setNotice('');
-    setIsSubmitting(true);
+  useEffect(() => userRef.current?.focus(), []);
+
+  const isLogin = mode === "login";
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const captchaSubmission = { ...captcha, answer: Number(captchaAnswer) };
     try {
-      if (mode === 'register') {
-        await onRegister(username, password);
-        setMode('login');
-        setPassword('');
-        setNotice('Обліковий запис створено. Тепер увійдіть.');
-      } else {
-        await onLogin(username, password);
-        setPassword('');
-      }
-    } catch (error) {
-      auth.setAuthError(getErrorMessage(error, 'Помилка авторизації.'));
+      const u = isLogin
+        ? await api.login(username.trim(), password, captchaSubmission)
+        : await api.register(username.trim(), password, captchaSubmission);
+      onAuth(u ?? { username: username.trim() });
+    } catch (err) {
+      setToken("");
+      setError(err.message);
+      setCaptcha(createCaptcha());
+      setCaptchaAnswer("");
     } finally {
-      setIsSubmitting(false);
+      setBusy(false);
     }
   };
 
   return (
-    <main className="auth-wrapper">
+    <main className="auth">
       <section className="card auth-card">
-        <h1>{mode === 'login' ? 'Вхід у систему' : 'Реєстрація'}</h1>
-        <p className="subtitle">Обчислювальний кластер розв’язання систем рівнянь</p>
-        {auth.authError && <div className="alert-danger" role="alert">{auth.authError}</div>}
-        {notice && <div className="alert-success" role="status">{notice}</div>}
-
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="username">Ім’я користувача</label>
+        <h1>Обчислювальний кластер розв’язання систем рівнянь</h1>
+        <p className="auth-sub">
+          {isLogin
+            ? "Увійдіть, щоб розв’язати систему."
+            : "Створіть обліковий запис за хвилину."}
+        </p>
+        <form className="stack" onSubmit={submit}>
+          <div className="field">
+            <label htmlFor="u">Ім’я користувача</label>
             <input
-              id="username"
+              id="u"
+              ref={userRef}
               type="text"
               autoComplete="username"
               value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              onChange={(e) => setUsername(e.target.value)}
               required
             />
           </div>
-          <div className="form-group">
-            <label htmlFor="password">Пароль</label>
+          <div className="field">
+            <label htmlFor="p">Пароль</label>
             <input
-              id="password"
+              id="p"
               type="password"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              autoComplete={isLogin ? "current-password" : "new-password"}
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(e) => setPassword(e.target.value)}
               required
             />
           </div>
-          <button type="submit" className="btn btn-primary btn-block" disabled={isSubmitting}>
-            {isSubmitting
-              ? 'Зачекайте…'
-              : mode === 'login' ? 'Увійти' : 'Створити обліковий запис'}
+          <div className="field">
+            <label htmlFor="captcha">
+              Перевірка від ботів: скільки буде {captcha.a} + {captcha.b}?
+            </label>
+            <input
+              id="captcha"
+              type="number"
+              min="2"
+              max="18"
+              value={captchaAnswer}
+              onChange={(e) => setCaptchaAnswer(e.target.value)}
+              required
+            />
+          </div>
+          {error && (
+            <div className="error-box" role="alert">
+              <WarningIcon />
+              {error}
+            </div>
+          )}
+          <button
+            className="btn btn-primary"
+            disabled={busy || !username.trim() || !password || !captchaAnswer}
+          >
+            {busy && <span className="spinner" />}
+            {isLogin ? "Увійти" : "Створити обліковий запис"}
           </button>
         </form>
-
-        <div className="auth-toggle">
-          {mode === 'login' ? 'Ще не маєте облікового запису? ' : 'Вже маєте обліковий запис? '}
+        <p style={{ textAlign: "center", marginTop: 10 }}>
           <button
             type="button"
+            className="link-btn"
             onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login');
-              auth.clearAuthError();
-              setNotice('');
+              setMode(isLogin ? "register" : "login");
+              setError("");
+              setCaptcha(createCaptcha());
+              setCaptchaAnswer("");
             }}
           >
-            {mode === 'login' ? 'Зареєструватися' : 'Увійти'}
+            {isLogin
+              ? "Немає облікового запису? Зареєструватися"
+              : "Вже є обліковий запис? Увійти"}
           </button>
-        </div>
+        </p>
       </section>
     </main>
   );
 }
 
-function TaskResult({ task }) {
-  if (!task.result) return <span>-</span>;
-  if (task.status !== 'completed') {
-    return <pre className="task-result">{task.result}</pre>;
-  }
-
-  try {
-    const result = JSON.parse(task.result);
-    return (
-      <div className="task-result">
-        {Object.entries(result).map(([key, value]) => (
-          <div key={key}>
-            {key} = {typeof value === 'number' ? value.toFixed(2) : String(value)}
-          </div>
-        ))}
-      </div>
-    );
-  } catch {
-    return <pre className="task-result result-error">{task.result}</pre>;
-  }
+function WarningIcon() {
+  return (
+    <svg
+      className="error-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10.3 3.9 2.6 17.2a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
 }
 
-function Dashboard({ auth, tasksState }) {
-  const { tasks, taskError, isLoading, createTask, cancelTask } = tasksState;
-  const [equationsText, setEquationsText] = useState('x + y = 10');
-  const [selectedTaskId, setSelectedTaskId] = useState(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [cancellingTaskId, setCancellingTaskId] = useState(null);
-  const selectedTask = tasks.find((task) => task.id === selectedTaskId);
+function Dashboard({ user, onLogout }) {
+  const [text, setText] = useState("");
+  const [tasks, setTasks] = useState([]);
+  const [activeId, setActiveId] = useState(null);
+  const [clusterNode, setClusterNode] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, copy] = useCopy();
+  const areaRef = useRef(null);
 
-  const handleCreateTask = async (event) => {
-    event.preventDefault();
-    const equations = equationsText
-      .split(/\r?\n/)
-      .map((equation) => equation.trim())
-      .filter(Boolean);
-    if (equations.length === 0) {
-      window.alert('Введіть хоча б одне рівняння.');
-      return;
-    }
+  useEffect(() => areaRef.current?.focus(), []);
 
-    setIsSubmitting(true);
+  useEffect(() => {
+    api
+      .info()
+      .then((data) => {
+        if (data?.backend) {
+          setClusterNode(
+            data.server_port ? `${data.backend} · :${data.server_port}` : data.backend
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const lines = useMemo(() => normalize(text), [text]);
+  const tooMany = lines.length > MAX_EQ;
+  const canSubmit = lines.length > 0 && !tooMany && !submitting;
+
+  const refresh = useCallback(async () => {
     try {
-      const task = await createTask(equations);
-      setEquationsText('');
-      setSelectedTaskId(task.id);
-    } catch {
-      // The hook stores and displays the server error.
+      const list = await api.tasks();
+      setTasks((prev) => {
+        const optimistic = prev.filter(
+          (t) => t.optimistic && !list.some((x) => x.id === t.id)
+        );
+        return [...optimistic, ...list];
+      });
+    } catch (err) {
+      if (err.status === 401) {
+        onLogout();
+      }
+    }
+  }, [onLogout]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const hasActive = tasks.some((t) => ACTIVE.includes(t.status));
+  useEffect(() => {
+    if (!hasActive) return;
+    const id = setInterval(refresh, 350);
+    return () => clearInterval(id);
+  }, [hasActive, refresh]);
+
+  const sorted = useMemo(
+    () =>
+      [...tasks].sort((a, b) =>
+        String(b.created_at ?? b.id).localeCompare(
+          String(a.created_at ?? a.id),
+          undefined,
+          { numeric: true }
+        )
+      ),
+    [tasks]
+  );
+
+  const current = tasks.find((t) => t.id === activeId) || sorted[0] || null;
+  const currentNode = nodeTagOf(current);
+  const topbarNode = currentNode || clusterNode;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSubmitting(true);
+    setError("");
+    const tempId = `tmp-${Date.now()}`;
+    setTasks((p) => [
+      {
+        id: tempId,
+        status: "queued",
+        progress: 0,
+        equations: lines,
+        optimistic: true,
+        created_at: new Date().toISOString(),
+      },
+      ...p,
+    ]);
+    setActiveId(tempId);
+    try {
+      const created = await api.submit(lines);
+      setTasks((p) =>
+        p.map((t) =>
+          t.id === tempId
+            ? { ...created, equations: created.equations ?? lines }
+            : t
+        )
+      );
+      setActiveId(created.id);
+      refresh();
+    } catch (err) {
+      setTasks((p) => p.filter((t) => t.id !== tempId));
+      if (err.status === 401) {
+        onLogout();
+        return;
+      }
+      setError(err.message);
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
-  const handleCancelTask = async (taskId) => {
-    setCancellingTaskId(taskId);
+  const cancel = async (task) => {
+    setTasks((p) =>
+      p.map((t) => (t.id === task.id ? { ...t, status: "cancelled" } : t))
+    );
     try {
-      await cancelTask(taskId);
-    } catch {
-      // The hook stores and displays the server error.
-    } finally {
-      setCancellingTaskId(null);
+      await api.cancel(task.id);
+      refresh();
+    } catch (err) {
+      setError(err.message);
+      refresh();
     }
   };
+
+  const onKeyDown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const sol = current && current.status === "completed" ? parseSolution(current) : null;
+  const solEntries = sol ? Object.entries(sol) : [];
+  const copyText = solEntries.map(([k, v]) => `${k} = ${fmt(v)}`).join("\n");
+  const currentEquations = current ? parseEquations(current.equations) : [];
 
   return (
-    <main className="container">
-      <header className="header">
-        <div>
-          <h1>Розв’язувач систем рівнянь</h1>
-          <p className="subtitle">Користувач: {auth.user.username}</p>
-          <BackendInfo />
+    <div className="app">
+      <header className="topbar">
+        <h1>Обчислювальний кластер розв’язання систем рівнянь</h1>
+        <div className="topbar-right">
+          {topbarNode && (
+            <span className="node-tag" title="Вузол кластера">
+              {topbarNode}
+            </span>
+          )}
+          <span className="user">{userName(user)}</span>
+          <button className="btn btn-secondary btn-small" onClick={onLogout}>
+            Вийти
+          </button>
         </div>
-        <button type="button" onClick={auth.logout} className="btn btn-outline">Вийти</button>
       </header>
 
-      {taskError && <div className="alert-danger" role="alert">{taskError}</div>}
-
-      <div className="grid">
-        <section className="card">
-          <h2>Нова задача</h2>
-          <p className="description">Введіть систему рівнянь, по одному на рядок. Дозволено до 7 рівнянь і 5 змінних.</p>
-          <form onSubmit={handleCreateTask}>
-            <div className="form-group">
-              <label htmlFor="equations">Рівняння</label>
-              <textarea
-                id="equations"
-                rows="6"
-                value={equationsText}
-                onChange={(event) => setEquationsText(event.target.value)}
-                placeholder={'Наприклад:\nx + y = 10\ny - x = 2'}
-              />
+      <div className="workspace">
+        <section className="card" aria-labelledby="in-h">
+          <h2 id="in-h">Система рівнянь</h2>
+          <div className="stack">
+            <div className="chips">
+              <span className="chips-label">Приклади:</span>
+              {PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setText(p.text);
+                    areaRef.current?.focus();
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
-            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-              {isSubmitting ? 'Створення…' : 'Запустити задачу'}
-            </button>
-          </form>
-        </section>
-
-        <section className="card" aria-live="polite">
-          <h2>Стан задачі</h2>
-          {selectedTask ? (
-            <div className="active-task-box">
-              <div className="task-header">
-                <div><strong>№:</strong> {tasks.length - tasks.indexOf(selectedTask)}</div>
-                <span className={`status-pill status-${selectedTask.status}`}>
-                  {STATUS_LABELS[selectedTask.status] || selectedTask.status}
+            <div className="field">
+              <label htmlFor="eq">По одному рівнянню в рядку</label>
+              <textarea
+                id="eq"
+                ref={areaRef}
+                value={text}
+                spellCheck={false}
+                placeholder={"4x + y = 9\nx + 3y = 7"}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={onKeyDown}
+                aria-describedby="eq-hint"
+              />
+              <div className="editor-meta" id="eq-hint">
+                <span className="hint">
+                  До {MAX_EQ} рівнянь і 5 змінних. Приймаємо 2,5 і 2.5.
+                </span>
+                <span
+                  className={`counter ${tooMany ? "over" : ""}`}
+                  aria-live="polite"
+                >
+                  {lines.length} / {MAX_EQ} рівнянь
                 </span>
               </div>
-              <p className="description">Рівняння: {selectedTask.equations.join('; ')}</p>
-              <div className="progress-container">
-                <div
-                  className={`progress-bar ${selectedTask.status === 'cancelled' ? 'progress-cancelled' : ''}`}
-                  style={{ width: `${Math.min(100, Math.max(0, selectedTask.progress * 100))}%` }}
-                />
+            </div>
+            {error && (
+              <div className="error-box" role="alert">
+                <WarningIcon />
+                {error}
               </div>
-              <div className="progress-label">{(selectedTask.progress * 100).toFixed(1)}% виконано</div>
-              <TaskResult task={selectedTask} />
-              {ACTIVE_STATUSES.has(selectedTask.status) && (
-                <button
-                  type="button"
-                  onClick={() => handleCancelTask(selectedTask.id)}
-                  className="btn btn-danger"
-                  disabled={cancellingTaskId === selectedTask.id}
-                >
-                  {cancellingTaskId === selectedTask.id ? 'Скасування…' : 'Скасувати задачу'}
-                </button>
-              )}
+            )}
+            <button
+              className="btn btn-primary"
+              onClick={submit}
+              disabled={!canSubmit}
+            >
+              {submitting && <span className="spinner" />}
+              Запустити задачу
+              <span className="kbd">Ctrl + Enter</span>
+            </button>
+          </div>
+        </section>
+
+        <section className="card" aria-labelledby="out-h" aria-live="polite">
+          <h2 id="out-h">Виконання і результат</h2>
+          {!current ? (
+            <div className="empty">
+              Запустіть задачу — тут з’явиться прогрес і корені системи.
             </div>
           ) : (
-            <div className="empty-state">Виберіть задачу з історії або створіть нову.</div>
+            <div className="status-block">
+              <div className="status-head">
+                <Badge status={current.status} />
+                {currentNode && <span className="node-tag">{currentNode}</span>}
+              </div>
+
+              {currentEquations.length > 0 && (
+                <p className="hint mono">{currentEquations.join("; ")}</p>
+              )}
+
+              <div className="progress-row">
+                <div
+                  className={`progress ${current.status}`}
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={
+                    current.status === "completed" ? 100 : pct(current.progress)
+                  }
+                >
+                  <span
+                    style={{
+                      width: `${
+                        current.status === "completed"
+                          ? 100
+                          : pct(current.progress)
+                      }%`,
+                    }}
+                  />
+                </div>
+                <span className="percent">
+                  {current.status === "completed" ? 100 : pct(current.progress)}%
+                </span>
+                {ACTIVE.includes(current.status) && (
+                  <button
+                    className="btn btn-secondary btn-small"
+                    onClick={() => cancel(current)}
+                  >
+                    Скасувати задачу
+                  </button>
+                )}
+              </div>
+
+              {current.status === "failed" && (
+                <div className="error-box">
+                  <WarningIcon />
+                  {current.error ||
+                    current.result ||
+                    "Метод Якобі не збігся. Перевірте діагональну перевагу матриці."}
+                </div>
+              )}
+
+              {current.status === "cancelled" && (
+                <div className="empty">
+                  {current.result || "Задачу скасовано."}
+                </div>
+              )}
+
+              {current.status === "completed" && solEntries.length > 0 && (
+                <>
+                  <div className="result-head">
+                    <h3>Розв’язок</h3>
+                    <button
+                      className="btn btn-secondary btn-small"
+                      onClick={() => copy(copyText)}
+                    >
+                      {copied ? "Скопійовано!" : "Копіювати відповідь"}
+                    </button>
+                  </div>
+                  <div className="tiles">
+                    {solEntries.map(([k, v]) => (
+                      <div className="tile" key={k}>
+                        <span className="name">{k} =</span> {fmt(v)}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {current.status === "completed" &&
+                solEntries.length === 0 &&
+                current.result && (
+                  <div className="empty mono">{String(current.result)}</div>
+                )}
+            </div>
           )}
         </section>
       </div>
 
-      <section className="card table-card">
-        <h2>Історія задач</h2>
-        {isLoading ? (
-          <div className="empty-state">Завантаження задач…</div>
-        ) : tasks.length === 0 ? (
-          <div className="empty-state">Історія порожня.</div>
+      <section className="card" aria-labelledby="hist-h">
+        <h2 id="hist-h">Історія задач</h2>
+        {sorted.length === 0 ? (
+          <div className="empty">Історія порожня.</div>
         ) : (
-          <div className="table-scroll">
-            <table className="table">
+          <div className="table-wrap">
+            <table>
               <thead>
                 <tr>
                   <th>№</th>
                   <th>Рівняння</th>
                   <th>Статус</th>
                   <th>Прогрес</th>
-                  <th>Результат</th>
-                  <th>Створено</th>
-                  <th>Дії</th>
+                  <th>Вузол</th>
+                  <th>Розв’язок</th>
                 </tr>
               </thead>
               <tbody>
-                {tasks.map((task, index) => (
-                  <tr key={task.id}>
-                    <td>{tasks.length - index}</td>
-                    <td className="equations-cell">{task.equations.join('; ')}</td>
-                    <td>
-                      <span className={`status-pill status-${task.status}`}>
-                        {STATUS_LABELS[task.status] || task.status}
-                      </span>
-                    </td>
-                    <td>{(task.progress * 100).toFixed(1)}%</td>
-                    <td><TaskResult task={task} /></td>
-                    <td>{task.created_at ? new Date(task.created_at).toLocaleString('uk-UA') : '—'}</td>
-                    <td className="table-actions">
-                      <button
-                        type="button"
-                        className="btn btn-small btn-outline"
-                        onClick={() => setSelectedTaskId(task.id)}
-                      >
-                        Переглянути
-                      </button>
-                      {ACTIVE_STATUSES.has(task.status) && (
-                        <button
-                          type="button"
-                          className="btn btn-small btn-danger"
-                          onClick={() => handleCancelTask(task.id)}
-                          disabled={cancellingTaskId === task.id}
-                        >
-                          Скасувати
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {sorted.map((t, index) => {
+                  const s = t.status === "completed" ? parseSolution(t) : null;
+                  const eqList = parseEquations(t.equations);
+                  const tNode = nodeTagOf(t);
+                  return (
+                    <tr
+                      key={t.id}
+                      className={t.id === current?.id ? "selected" : ""}
+                      onClick={() => setActiveId(t.id)}
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === "Enter" && setActiveId(t.id)}
+                    >
+                      <td className="mono">
+                        {String(t.id).startsWith("tmp-")
+                          ? "…"
+                          : sorted.length - index}
+                      </td>
+                      <td className="mono">{eqList.join("; ") || "—"}</td>
+                      <td>
+                        <Badge status={t.status} />
+                      </td>
+                      <td className="mono">
+                        {t.status === "completed" ? 100 : pct(t.progress)}%
+                      </td>
+                      <td>
+                        {tNode ? (
+                          <span className="node-tag">{tNode}</span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="sol-cell">
+                        {s
+                          ? Object.entries(s)
+                              .map(([k, v]) => `${k} = ${fmt(v)}`)
+                              .join(", ")
+                          : t.status === "failed" && t.result
+                            ? String(t.result)
+                            : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </section>
-    </main>
+    </div>
   );
 }
 
 export default function App() {
-  const auth = useAuth();
-  const tasks = useTasks(auth.token);
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
 
-  if (auth.isLoading) {
-    return <main className="auth-wrapper"><p role="status">Завантаження…</p></main>;
-  }
-  if (!auth.user) {
-    return <AuthForm auth={auth} onLogin={auth.login} onRegister={auth.register} />;
-  }
-  return <Dashboard auth={auth} tasksState={tasks} />;
+  useEffect(() => {
+    if (!getToken()) {
+      setReady(true);
+      return;
+    }
+    api
+      .me()
+      .then(setUser)
+      .catch(() => {
+        setToken("");
+        setUser(null);
+      })
+      .finally(() => setReady(true));
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    setToken("");
+    setUser(null);
+  }, []);
+
+  if (!ready) return null;
+  if (!user) return <Auth onAuth={setUser} />;
+  return <Dashboard user={user} onLogout={handleLogout} />;
 }

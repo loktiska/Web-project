@@ -18,7 +18,6 @@ async function extractErrorMessage(response, fallbackMessage) {
       return data.detail.map((item) => item.msg || String(item)).join("; ");
     }
   } catch {
-    // Відповідь не у форматі JSON (наприклад, 502 Bad Gateway від Traefik)
   }
   return `${fallbackMessage} (HTTP ${response.status})`;
 }

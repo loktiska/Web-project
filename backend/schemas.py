@@ -6,6 +6,9 @@ import json
 class UserCreate(BaseModel):
     username: str
     password: str
+    captcha_a: int
+    captcha_b: int
+    captcha_answer: int
 
 class UserOut(BaseModel):
     id: int

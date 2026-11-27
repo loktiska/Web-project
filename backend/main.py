@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import List
 
 import uvicorn
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,11 +34,17 @@ def init_default_user():
     try:
         existing_user = get_user_by_username(db, "admin")
         if not existing_user:
-            admin_in = UserCreate(username="admin", password="admin123")
+            admin_in = UserCreate(
+                username="admin",
+                password="Admin2026!",
+                captcha_a=1,
+                captcha_b=1,
+                captcha_answer=2,
+            )
             create_user(
                 db=db,
                 user=admin_in,
-                hashed_password=get_password_hash("admin123"),
+                hashed_password=get_password_hash("Admin2026!"),
             )
     except IntegrityError:
         db.rollback()
@@ -75,6 +81,16 @@ app.add_middleware(
 MAX_TASKS_PER_USER = 500
 MAX_EQUATIONS = 7
 MAX_VARIABLES = 5
+CAPTCHA_ERROR = "Невірна відповідь на перевірку від ботів (каптчу)"
+
+
+def _validate_captcha(captcha_a: int, captcha_b: int, captcha_answer: int) -> None:
+    if not (
+        1 <= captcha_a <= 20
+        and 1 <= captcha_b <= 20
+        and captcha_a + captcha_b == captcha_answer
+    ):
+        raise HTTPException(status_code=400, detail=CAPTCHA_ERROR)
 
 
 @app.exception_handler(RequestValidationError)
@@ -92,6 +108,7 @@ async def task_validation_error(request: Request, exc: RequestValidationError):
 
 @app.post("/register", response_model=UserOut)
 def register(user: UserCreate, db: Session = Depends(get_db)):
+    _validate_captcha(user.captcha_a, user.captcha_b, user.captcha_answer)
     if get_user_by_username(db, user.username):
         raise HTTPException(status_code=400, detail="Користувач уже існує")
     hashed_password = get_password_hash(user.password)
@@ -105,8 +122,12 @@ def register(user: UserCreate, db: Session = Depends(get_db)):
 @app.post("/token", response_model=Token)
 def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
+    captcha_a: int = Form(...),
+    captcha_b: int = Form(...),
+    captcha_answer: int = Form(...),
     db: Session = Depends(get_db),
 ):
+    _validate_captcha(captcha_a, captcha_b, captcha_answer)
     user = authenticate_user(db, form_data.username, form_data.password)
     if not user:
         raise HTTPException(status_code=400, detail="Невірне ім’я або пароль")

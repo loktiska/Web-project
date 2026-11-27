@@ -1,35 +1,54 @@
 # Equation Solver
 
-Вебзастосунок для реєстрації користувачів, асинхронного розв’язання систем рівнянь і відстеження задач.
+Вебзастосунок для реєстрації користувачів, розв’язання систем лінійних рівнянь і відстеження задач у розподіленому кластері.
 
-## Стек і структура
+## Архітектура
 
-- **Frontend:** React 19, Vite, Axios.
-- **Backend:** FastAPI, SQLAlchemy, PostgreSQL, SymPy.
-- **Authentication:** OAuth2 password form і JWT bearer-токен.
-- **Deployment:** Docker Compose запускає PostgreSQL, два екземпляри backend, Vite та Traefik.
+- **Traefik v3** — reverse proxy та балансувальник навантаження для HTTP і HTTPS.
+- **Backend:** три stateless FastAPI-вузли `backend1`, `backend2` і `backend3`; запити розподіляються між ними порівну.
+- **Frontend:** React SPA на Vite.
+- **База даних:** PostgreSQL 16 зі спільною схемою для всіх вузлів.
+- **Авторизація:** JWT; наявні кінцеві точки `/api/token`, `/api/register` і `/api/me`.
 
 ## Запуск через Docker Compose
 
-Перед запуском задайте пароль бази даних, URL підключення до тієї ж бази та випадковий секрет для підпису JWT. Значення беруться з середовища або з локального `.env` файла; не додавайте реальні секрети до Git.
+Для локального запуску задайте параметри PostgreSQL і секрет JWT у PowerShell або збережіть їх у локальному `.env` файлі, який не слід додавати до Git:
 
 ```powershell
 $env:POSTGRES_PASSWORD = "<database-password>"
 $env:DATABASE_URL = "postgresql+psycopg2://postgres:<url-encoded-password>@db:5432/equations"
 $env:SECRET_KEY = "<long-random-secret>"
-docker compose up --build
 ```
 
-Для `DATABASE_URL` спеціальні символи пароля мають бути URL-кодовані. Вебінтерфейс доступний на `http://localhost:5173`, а Traefik маршрутизує запити API через `http://localhost/api`. Обидва backend-екземпляри використовують спільну базу даних. PostgreSQL зберігає дані у named volume `postgres-data`.
+Спершу згенеруйте self-signed TLS сертифікат для `localhost` і `127.0.0.1`, а потім зберіть та запустіть кластер:
+
+```powershell
+python generate_certs.py
+docker compose up --build -d
+```
+
+Застосунок доступний за адресами [http://localhost](http://localhost) і [https://localhost](https://localhost). Для HTTPS браузер покаже попередження, оскільки сертифікат самопідписаний. Сертифікати зберігаються в `certs/` і не додаються до Git.
+
+Для генерації потрібна бібліотека `cryptography` (`python -m pip install cryptography`). Якщо вона недоступна, скрипт виведе команду OpenSSL для створення сертифіката з потрібними SAN. Docker Compose використовує named volume `postgres-data` для збереження даних PostgreSQL.
+
+Під час старту автоматично створюється адміністратор:
+
+- **Логін:** `admin`
+- **Пароль:** `Admin2026!`
 
 ## Локальний запуск без Docker
 
-Backend очікує PostgreSQL. Якщо не задано `DATABASE_URL`, він підключається до локальної бази `equations` як користувач `postgres`; для іншої конфігурації задайте змінну середовища. Встановіть залежності з `backend/requirements.txt`, перейдіть до теки `backend` і запустіть:
+Backend потребує PostgreSQL. Встановіть залежності з `backend/requirements.txt`, налаштуйте `DATABASE_URL` і `SECRET_KEY`, перейдіть до теки `backend` та запустіть:
 
 ```powershell
 uvicorn main:app --reload
 ```
 
-Для локального frontend встановіть пакети в `frontend` та запустіть `npm run dev`. За замовчуванням клієнт використовує `/api`; задайте `VITE_BACKEND_URL`, якщо backend доступний за іншою адресою.
+Для frontend встановіть пакети в `frontend` та запустіть `npm run dev`. За замовчуванням клієнт використовує `/api`; задайте `VITE_BACKEND_URL`, якщо backend доступний за іншою адресою.
 
-`SECRET_KEY` має бути заданий у production. Локальний development fallback не призначений для production.
+## Git Flow і версіонування
+
+- `main` містить стабільні релізи; `dev` — інтеграційну гілку.
+- Нову роботу виконуйте у `feature/<назва>` від `dev`, а виправлення релізу — у `hotfix/<назва>` від `main`. Гілки `release/<версія>` призначені для стабілізації перед релізом.
+- Після перевірки зливайте feature-гілки в `dev`; релізи зливайте в `main` і назад у `dev`.
+- Використовуйте Semantic Versioning `MAJOR.MINOR.PATCH` та теги з префіксом `v` (наприклад, `v1.2.0`).

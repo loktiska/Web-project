@@ -9,12 +9,30 @@ http:
       service: equations-backends
       priority: 10
 
+    equations-api-secure:
+      rule: "PathPrefix(`/api`)"
+      entryPoints:
+        - websecure
+      middlewares:
+        - strip-api-prefix
+      service: equations-backends
+      priority: 10
+      tls: {}
+
     equations-frontend:
       rule: "PathPrefix(`/`)"
       entryPoints:
         - web
       service: equations-frontend
       priority: 1
+
+    equations-frontend-secure:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - websecure
+      service: equations-frontend
+      priority: 1
+      tls: {}
 
   middlewares:
     strip-api-prefix:
@@ -30,6 +48,8 @@ http:
             weight: 1
           - name: backend-two
             weight: 1
+          - name: backend-three
+            weight: 1
 
     backend-one:
       loadBalancer:
@@ -41,7 +61,17 @@ http:
         servers:
           - url: "http://backend2:8002"
 
+    backend-three:
+      loadBalancer:
+        servers:
+          - url: "http://backend3:8003"
+
     equations-frontend:
       loadBalancer:
         servers:
           - url: "http://frontend:5173"
+
+tls:
+  certificates:
+    - certFile: /etc/traefik/certs/cert.pem
+      keyFile: /etc/traefik/certs/key.pem
