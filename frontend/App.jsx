@@ -217,10 +217,11 @@ function Badge({ status }) {
   );
 }
 
-function Auth({ onAuth }) {
-  const [mode, setMode] = useState("login");
+function Auth({ onAuth, initialMode, onClose }) {
+  const [mode, setMode] = useState(initialMode);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [captcha, setCaptcha] = useState(createCaptcha);
@@ -228,6 +229,13 @@ function Auth({ onAuth }) {
   const userRef = useRef(null);
 
   useEffect(() => userRef.current?.focus(), []);
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   const isLogin = mode === "login";
   const submit = async (e) => {
@@ -251,9 +259,52 @@ function Auth({ onAuth }) {
   };
 
   return (
-    <main className="auth">
-      <section className="card auth-card">
-        <h1>Обчислювальний кластер розв’язання систем рівнянь</h1>
+    <div
+      className="auth-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="auth-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-title"
+      >
+        <button className="auth-close" type="button" onClick={onClose} aria-label="Закрити">
+          ×
+        </button>
+        <div className="auth-tabs" role="tablist" aria-label="Авторизація">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isLogin}
+            className={isLogin ? "active" : ""}
+            onClick={() => {
+              setMode("login");
+              setError("");
+              setCaptcha(createCaptcha());
+              setCaptchaAnswer("");
+            }}
+          >
+            Вхід
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isLogin}
+            className={!isLogin ? "active" : ""}
+            onClick={() => {
+              setMode("register");
+              setError("");
+              setCaptcha(createCaptcha());
+              setCaptchaAnswer("");
+            }}
+          >
+            Реєстрація
+          </button>
+        </div>
+        <h2 id="auth-title">{isLogin ? "Вхід до облікового запису" : "Створення облікового запису"}</h2>
         <p className="auth-sub">
           {isLogin
             ? "Увійдіть, щоб розв’язати систему."
@@ -274,14 +325,24 @@ function Auth({ onAuth }) {
           </div>
           <div className="field">
             <label htmlFor="p">Пароль</label>
-            <input
-              id="p"
-              type="password"
-              autoComplete={isLogin ? "current-password" : "new-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+            <div className="password-field">
+              <input
+                id="p"
+                type={showPassword ? "text" : "password"}
+                autoComplete={isLogin ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                aria-label={showPassword ? "Приховати пароль" : "Показати пароль"}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? "Приховати" : "Показати"}
+              </button>
+            </div>
           </div>
           <div className="field">
             <label htmlFor="captcha">
@@ -311,22 +372,61 @@ function Auth({ onAuth }) {
             {isLogin ? "Увійти" : "Створити обліковий запис"}
           </button>
         </form>
-        <p style={{ textAlign: "center", marginTop: 10 }}>
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              setMode(isLogin ? "register" : "login");
-              setError("");
-              setCaptcha(createCaptcha());
-              setCaptchaAnswer("");
-            }}
-          >
-            {isLogin
-              ? "Немає облікового запису? Зареєструватися"
-              : "Вже є обліковий запис? Увійти"}
-          </button>
-        </p>
+      </section>
+    </div>
+  );
+}
+
+function LandingPage({ onOpenAuth }) {
+  return (
+    <main className="landing">
+      <header className="landing-header">
+        <div className="landing-container landing-nav">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M8 5H5v14h3M16 5h3v14h-3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="10.5" cy="8" r="1" fill="currentColor" />
+                <circle cx="13.5" cy="8" r="1" fill="currentColor" />
+                <circle cx="10.5" cy="12" r="1" fill="currentColor" />
+                <circle cx="13.5" cy="12" r="1" fill="currentColor" />
+                <circle cx="10.5" cy="16" r="1" fill="currentColor" />
+                <circle cx="13.5" cy="16" r="1" fill="currentColor" />
+              </svg>
+            </span>
+            <span>Якобі.СЛАР</span>
+          </div>
+          <div className="landing-nav-actions">
+            <button className="nav-login" onClick={() => onOpenAuth("login")}>Увійти</button>
+            <button className="nav-register" onClick={() => onOpenAuth("register")}>Зареєструватися</button>
+          </div>
+        </div>
+      </header>
+      <section className="landing-container hero">
+        <div className="hero-copy">
+          <h1>Розв'язування систем лінійних рівнянь методом Якобі</h1>
+          <p>
+            Асинхронні обчислення у розподіленому кластері з відстеженням прогресу в реальному часі та керуванням чергою задач.
+          </p>
+          <div className="hero-actions">
+            <button className="hero-login" onClick={() => onOpenAuth("login")}>Увійти</button>
+            <button className="hero-register" onClick={() => onOpenAuth("register")}>Зареєструватися</button>
+          </div>
+        </div>
+        <svg className="math-watermark" viewBox="0 0 440 420" aria-hidden="true">
+          <g fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M274 134h-13v130h13M352 134h13v130h-13" />
+          </g>
+          <g fill="currentColor">
+            <circle cx="294" cy="166" r="5" /><circle cx="313" cy="166" r="5" /><circle cx="332" cy="166" r="5" />
+            <circle cx="294" cy="199" r="5" /><circle cx="313" cy="199" r="5" /><circle cx="332" cy="199" r="5" />
+            <circle cx="294" cy="232" r="5" /><circle cx="313" cy="232" r="5" /><circle cx="332" cy="232" r="5" />
+          </g>
+          <text x="30" y="106" fill="currentColor" fontSize="76" fontFamily="Georgia, serif">Σ</text>
+          <text x="323" y="91" fill="currentColor" fontSize="70" fontFamily="Georgia, serif">π</text>
+          <text x="28" y="215" fill="currentColor" fontSize="40" fontFamily="Georgia, serif" fontStyle="italic">Ax = b</text>
+          <text x="180" y="360" fill="currentColor" fontSize="72" fontFamily="Georgia, serif" fontStyle="italic">ε</text>
+        </svg>
       </section>
     </main>
   );
@@ -736,6 +836,7 @@ function Dashboard({ user, onLogout }) {
 export default function App() {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
+  const [authMode, setAuthMode] = useState(null);
 
   useEffect(() => {
     if (!getToken()) {
@@ -756,8 +857,23 @@ export default function App() {
     setToken("");
     setUser(null);
   }, []);
+  const closeAuth = useCallback(() => setAuthMode(null), []);
 
   if (!ready) return null;
-  if (!user) return <Auth onAuth={setUser} />;
+  if (!user) {
+    return (
+      <>
+        <LandingPage onOpenAuth={setAuthMode} />
+        {authMode && (
+          <Auth
+            key={authMode}
+            initialMode={authMode}
+            onAuth={setUser}
+            onClose={closeAuth}
+          />
+        )}
+      </>
+    );
+  }
   return <Dashboard user={user} onLogout={handleLogout} />;
 }

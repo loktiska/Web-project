@@ -144,7 +144,6 @@ def _reorder_for_diagonal(
 
 
 def _map_progress(raw_p: float) -> float:
-    """Перші 30% шкали набираються швидко (за початкові 0..15% збіжності), далі — рівномірно."""
     clamped = min(1.0, max(0.0, raw_p))
     if clamped < 0.15:
         return 0.12 + (clamped / 0.15) * 0.18
