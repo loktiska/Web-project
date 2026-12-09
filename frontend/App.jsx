@@ -47,7 +47,6 @@ async function http(path, opts = {}) {
           msg = data.detail.map((item) => item.msg || String(item)).join("; ");
         }
       } catch {
-        // Відповідь не у форматі JSON
       }
       const err = new Error(msg);
       err.status = res.status;
@@ -346,15 +345,19 @@ function Auth({ onAuth, initialMode, onClose }) {
           </div>
           <div className="field">
             <label htmlFor="captcha">
-              Перевірка від ботів: скільки буде {captcha.a} + {captcha.b}?
+              Перевірка: скільки буде {captcha.a} + {captcha.b}?
             </label>
             <input
               id="captcha"
-              type="number"
-              min="2"
-              max="18"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
               value={captchaAnswer}
-              onChange={(e) => setCaptchaAnswer(e.target.value)}
+              onChange={(e) =>
+                setCaptchaAnswer(
+                  e.target.value.replace(/[^0-9-]/g, "").replace(/(?!^)-/g, ""),
+                )
+              }
               required
             />
           </div>
@@ -589,9 +592,22 @@ function Dashboard({ user, onLogout }) {
   const currentEquations = current ? parseEquations(current.equations) : [];
 
   return (
-    <div className="app">
+    <div className="dashboard-shell">
       <header className="topbar">
-        <h1>Обчислювальний кластер розв’язання систем рівнянь</h1>
+        <div className="dashboard-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M8 5H5v14h3M16 5h3v14h-3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <circle cx="10.5" cy="8" r="1" fill="currentColor" />
+              <circle cx="13.5" cy="8" r="1" fill="currentColor" />
+              <circle cx="10.5" cy="12" r="1" fill="currentColor" />
+              <circle cx="13.5" cy="12" r="1" fill="currentColor" />
+              <circle cx="10.5" cy="16" r="1" fill="currentColor" />
+              <circle cx="13.5" cy="16" r="1" fill="currentColor" />
+            </svg>
+          </span>
+          <strong className="dashboard-brand-copy">Якобі.СЛАР</strong>
+        </div>
         <div className="topbar-right">
           {topbarNode && (
             <span className="node-tag" title="Вузол кластера">
@@ -605,6 +621,7 @@ function Dashboard({ user, onLogout }) {
         </div>
       </header>
 
+      <main className="app">
       <div className="workspace">
         <section className="card" aria-labelledby="in-h">
           <h2 id="in-h">Система рівнянь</h2>
@@ -775,7 +792,7 @@ function Dashboard({ user, onLogout }) {
                   <th>№</th>
                   <th>Рівняння</th>
                   <th>Статус</th>
-                  <th>Прогрес</th>
+                  <th className="history-progress">Прогрес</th>
                   <th>Вузол</th>
                   <th>Розв’язок</th>
                 </tr>
@@ -802,7 +819,7 @@ function Dashboard({ user, onLogout }) {
                       <td>
                         <Badge status={t.status} />
                       </td>
-                      <td className="mono">
+                      <td className="mono history-progress">
                         {t.status === "completed" ? 100 : pct(t.progress)}%
                       </td>
                       <td>
@@ -829,6 +846,7 @@ function Dashboard({ user, onLogout }) {
           </div>
         )}
       </section>
+      </main>
     </div>
   );
 }
